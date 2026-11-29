@@ -40,8 +40,9 @@ function mountTool(projects, { projectId, exports = {} } = {}) {
   // Each block is a section: its heading, then a table whose rows hold Variable, Field label and Value.
   const blocks = () => $('blocks').children.map(section => ({ heading: text(section.children[0]), rows: section.children[1]?.children?.[0]?.children?.[1]?.children?.map(row => row.children.map(text)) ?? [] }));
   const changeProjects = next => { projects = next; for (const listener of changes) listener(toolkit.projects()); };
+  const projectOption = id => $('project').children.find(node => node.value === id);
   const holdRecords = () => { let release; hold = new Promise(resolve => { release = resolve; }); return () => { hold = null; release(); }; };
-  return { $, choose, lookup, blocks, calls, requests, document, container, mounted, changeProjects, holdRecords };
+  return { $, projectOption, choose, lookup, blocks, calls, requests, document, container, mounted, changeProjects, holdRecords };
 }
 
 test('Record viewer checks identity, reads Instruments, Metadata and Export Field Names, and requests a record only when one is entered', async () => {
@@ -71,11 +72,11 @@ test('a project ID mismatch stops before any other export, and a blank record ID
   assert.match(ui.$('status').textContent, /Enter a record ID/);
 });
 
-test('a missing session token opens the Projects area instead of requesting exports', async () => {
+test('a project without a session token, if chosen anyway, requests nothing and does not open Projects', async () => {
   const ui = mountTool([{ ...project('one', 'Example project DEV'), token: '' }]);
   await ui.choose('one');
   assert.deepEqual(ui.requests, []);
-  assert.equal(ui.calls.shown.length, 1);
+  assert.equal(ui.calls.shown.length, 0);
   assert.match(ui.$('project-status').textContent, /Enter an API token/);
 });
 
@@ -179,4 +180,33 @@ test('Explore demo shows the synthetic record without any connection, and other 
   await ui.lookup('SYN-002');
   assert.equal(ui.$('status').textContent, 'No record with this ID is available to this token.');
   assert.deepEqual(ui.requests, []);
+});
+
+test('a project without a session token is disabled until its token is entered in Projects, and the demo entry stays enabled', async () => {
+  const ui = mountTool([{ ...project('one', 'Example project DEV'), token: '' }, project('two', 'Second')]);
+  assert.equal(ui.projectOption('one').disabled, true);
+  assert.match(ui.projectOption('one').textContent, /\(token needed\)$/);
+  assert.equal(ui.projectOption('two').disabled, false);
+  assert.match(ui.$('token-hint').children[0].textContent, /^1 project needs a token this session\./);
+  assert.equal(ui.$('token-hint').hidden, false);
+  await ui.$('open-projects').click();
+  assert.equal(ui.calls.shown.length, 1);
+  ui.changeProjects([project('one', 'Example project DEV'), project('two', 'Second')]);
+  assert.equal(ui.projectOption('one').disabled, false);
+  assert.equal(ui.$('token-hint').hidden, true);
+  await ui.$('demo').click();
+  assert.equal(ui.projectOption('demo').disabled, false);
+});
+
+test('removing the selected project in Projects resets the select and forgets the shown record and its ID', async () => {
+  const ui = mountTool([project('one', 'Example project DEV')]);
+  await ui.choose('one');
+  await ui.lookup('SYN-001');
+  assert.equal(ui.blocks().length, 3);
+  ui.changeProjects([]);
+  await new Promise(resolve => setTimeout(resolve));
+  assert.equal(ui.$('project').value, '');
+  assert.equal(ui.$('controls').hidden, true);
+  assert.deepEqual(ui.blocks(), []);
+  assert.equal(ui.$('id').value, '');
 });

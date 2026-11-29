@@ -34,8 +34,9 @@ function mountTool(projects, { projectId, apiUrls = null } = {}) {
   const check = (id, checked = true) => { $(id).checked = checked; return $(id).dispatch('change'); };
   // Stands in for the Projects drawer saving a change, such as an entered token.
   const projectsChanged = () => Promise.all(listeners.map(listener => listener(projects.map(item => ({ ...item })))));
+  const projectOption = id => $('project').children.find(node => node.value === id);
   const downloaded = async () => { const file = document.downloads.at(-1); return { name: file.name, text: await resolveObjectURL(file.href).text() }; };
-  return { $, choose, check, projectsChanged, calls, requests, document, downloaded };
+  return { $, projectOption, choose, check, projectsChanged, calls, requests, document, downloaded };
 }
 
 test('All importable fields downloads the instrument template once the project identity is verified', async () => {
@@ -93,11 +94,11 @@ test('an identity failure requests nothing further and produces no template', as
   assert.equal(ui.document.downloads.length, 0);
 });
 
-test('a project without a session token opens the Projects area instead of requesting exports', async () => {
+test('a project without a session token, if chosen anyway, requests nothing and does not open Projects', async () => {
   const ui = mountTool([project('one', 'First', { token: '' })]);
   await ui.choose('project', 'one');
   assert.deepEqual(ui.requests, []);
-  assert.equal(ui.calls.shown.length, 1);
+  assert.equal(ui.calls.shown.length, 0);
   assert.match(ui.$('project-status').textContent, /API token/);
 });
 
@@ -114,19 +115,44 @@ test('Explore demo needs no connection and its downloads are named as demo files
   assert.equal(file.text, 'record_id,consent,initials,enrolment_complete\r\n');
 });
 
-test('entering the missing token in Projects loads the waiting project', async () => {
-  const waiting = project('one', 'First', { token: '' }), ui = mountTool([waiting]);
-  await ui.choose('project', 'one');
-  waiting.token = 'one-synthetic-secret';
-  await ui.projectsChanged();
-  assert.equal(ui.requests[0], 'project');
-  assert.equal(ui.$('instrument').disabled, false);
-});
-
 test('a project whose API URL is outside the allowlist is never sent a request, and no template is produced', async () => {
   const ui = mountTool([project('one', 'First', { apiUrl: 'https://evil.example.net/api/' })], { apiUrls: ['https://demo.invalid/api/'] });
   await ui.choose('project', 'one');
   assert.deepEqual(ui.requests, []);
   assert.match(ui.$('project-status').textContent, /not on this site's list of permitted REDCap API URLs\. No template has been produced\./);
   assert.equal(ui.$('instrument').disabled, true);
+});
+
+test('a project without a session token is disabled until its token is entered in Projects', async () => {
+  const waiting = project('one', 'First', { token: '' }), ui = mountTool([waiting, project('two', 'Second')]);
+  assert.equal(ui.projectOption('one').disabled, true);
+  assert.match(ui.projectOption('one').textContent, /First \(PID one\) \(token needed\)$/);
+  assert.equal(ui.projectOption('two').disabled, false);
+  assert.equal(ui.$('token-hint').hidden, false);
+  assert.match(ui.$('token-hint').children[0].textContent, /^1 project needs a token this session\./);
+  await ui.$('open-projects').click();
+  assert.equal(ui.calls.shown.length, 1);
+  waiting.token = 'one-synthetic-secret';
+  await ui.projectsChanged();
+  assert.equal(ui.projectOption('one').disabled, false);
+  assert.equal(ui.$('token-hint').hidden, true);
+});
+
+test('the demo entry stays enabled while saved projects wait for tokens', async () => {
+  const ui = mountTool([project('one', 'First', { token: '' })]);
+  await ui.$('demo').click();
+  assert.equal(ui.projectOption('demo').disabled, false);
+  assert.equal(ui.$('project').value, 'demo');
+});
+
+test('removing the selected project in Projects resets the select and clears the template', async () => {
+  const projects = [project('one', 'First')], ui = mountTool(projects);
+  await ui.choose('project', 'one');
+  await ui.choose('instrument', 'sample');
+  projects.pop();
+  await ui.projectsChanged();
+  assert.equal(ui.$('project').value, '');
+  assert.equal(ui.$('instrument').disabled, true);
+  assert.equal(ui.$('fields').hidden, true);
+  assert.equal(ui.$('download').disabled, true);
 });

@@ -1,9 +1,8 @@
 import { recordBlocks } from './record.js';
 import { fetchExport } from './api.js';
 import { validateIdentity } from './identity.js';
-import { projectName } from './projects.js';
 import { demoSnapshots } from './demo.js';
-import { element, option } from './dom.js';
+import { element, option, projectOption, tokenHint } from './dom.js';
 
 // The demo project is offered in the Project select only while it is loaded. It is never added to the project list.
 const demoId = 'demo', demoLabel = 'Example project DEV (demo, synthetic)';
@@ -30,12 +29,17 @@ function mount(container, toolkit) {
   // Record data is held only here, while it is shown. It is never written to storage, the URL or a download.
   let snapshot = null, config = null, rows = null, demo = false, loads = 0, lookups = 0, loaded = '';
 
+  const hint = tokenHint('record', () => toolkit.showProjects());
+  $('project').parentNode.append(hint.node);
   function renderProjects() {
     const current = $('project').value;
     $('project').replaceChildren(option('Select a project', ''));
     if (demo) $('project').append(option(demoLabel, demoId));
-    for (const project of toolkit.projects()) $('project').append(option(projectName(project), project.id));
-    $('project').value = current;
+    const projects = toolkit.projects(), options = projects.map(project => projectOption(project, toolkit.apiUrls));
+    $('project').append(...options);
+    // A removed project, or one that can no longer be chosen, leaves the select on "Select a project".
+    $('project').value = current === demoId && demo || options.some(node => node.value === current && !node.disabled) ? current : '';
+    hint.update(projects, toolkit.apiUrls);
   }
   function status(id, text, className = 'text-secondary small') {
     $(id).textContent = text;
@@ -98,7 +102,7 @@ function mount(container, toolkit) {
     renderProjects(); clearRecord(); $('id').value = '';
     $('controls').hidden = true; status('project-status', '');
     if (!chosen) return;
-    if (!chosen.token) { toolkit.showProjects(); return status('project-status', 'Enter an API token for this project with Enter token in Projects. Tokens are required again after a page reload.', 'alert alert-warning mb-0'); }
+    if (!chosen.token) return status('project-status', 'Enter an API token for this project in Projects. Tokens are required again after a page reload.', 'alert alert-warning mb-0');
     status('project-status', 'Checking project identity, then reading metadata…');
     try {
       const request = section => fetchExport(chosen, section, { proxy: toolkit.proxy(), allowed: toolkit.apiUrls });

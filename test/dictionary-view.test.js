@@ -37,7 +37,8 @@ function mountTool(projects, { projectId, exports = {} } = {}) {
   const shownNames = () => $('rows').children.map(row => text(row.children[0]));
   // Replaces the saved projects and tells the Tool, as the Projects drawer does.
   const changeProjects = next => { projects = next; for (const listener of changes) listener(toolkit.projects()); };
-  return { $, choose, calls, requests, shownNames, document, changeProjects };
+  const projectOption = id => $('project').children.find(node => node.value === id);
+  return { $, projectOption, choose, calls, requests, shownNames, document, changeProjects };
 }
 
 test('Data dictionary is a Tool that checks identity before reading Instruments and Metadata, and nothing else', async () => {
@@ -65,11 +66,11 @@ test('a project ID mismatch stops before any other export, and a failed export s
   assert.match(malformed.$('project-status').textContent, /No dictionary has been shown/);
 });
 
-test('a missing session token opens the Projects area instead of requesting exports', async () => {
+test('a project without a session token, if chosen anyway, requests nothing and does not open Projects', async () => {
   const ui = mountTool([{ ...project('one', 'Example project DEV'), token: '' }]);
   await ui.choose('one');
   assert.deepEqual(ui.requests, []);
-  assert.equal(ui.calls.shown.length, 1);
+  assert.equal(ui.calls.shown.length, 0);
   assert.match(ui.$('project-status').textContent, /Enter an API token/);
 });
 
@@ -149,14 +150,30 @@ test('Explore demo shows the synthetic dictionary without any request', async ()
   assert.match(ui.calls.notices.at(-1).message, /Demo data only/);
 });
 
-test('entering a missing token reloads the chosen project, and removing the project resets the Tool', async () => {
-  const ui = mountTool([{ ...project('one', 'Example project DEV'), token: '' }]);
+test('removing the selected project in Projects resets the select and clears the dictionary', async () => {
+  const ui = mountTool([project('one', 'Example project DEV')]);
   await ui.choose('one');
-  ui.changeProjects([project('one', 'Example project DEV')]);
-  await new Promise(resolve => setTimeout(resolve));
   assert.deepEqual(ui.shownNames(), ['record_id', 'consent', 'collected', 'freezer_events']);
   ui.changeProjects([]);
   await new Promise(resolve => setTimeout(resolve));
+  assert.equal(ui.$('project').value, '');
   assert.equal(ui.$('controls').hidden, true);
+  assert.deepEqual(ui.shownNames(), []);
   assert.equal(ui.$('project').children.length, 1);
+});
+
+test('a project without a session token is disabled until its token is entered in Projects, and the demo entry stays enabled', async () => {
+  const ui = mountTool([{ ...project('one', 'Example project DEV'), token: '' }, project('two', 'Second')]);
+  assert.equal(ui.projectOption('one').disabled, true);
+  assert.match(ui.projectOption('one').textContent, /\(token needed\)$/);
+  assert.equal(ui.projectOption('two').disabled, false);
+  assert.match(ui.$('token-hint').children[0].textContent, /^1 project needs a token this session\./);
+  assert.equal(ui.$('token-hint').hidden, false);
+  await ui.$('open-projects').click();
+  assert.equal(ui.calls.shown.length, 1);
+  ui.changeProjects([project('one', 'Example project DEV'), project('two', 'Second')]);
+  assert.equal(ui.projectOption('one').disabled, false);
+  assert.equal(ui.$('token-hint').hidden, true);
+  await ui.$('demo').click();
+  assert.equal(ui.projectOption('demo').disabled, false);
 });
