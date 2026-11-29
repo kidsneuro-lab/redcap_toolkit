@@ -1,9 +1,8 @@
 import { dictionaryRows } from './dictionary.js';
 import { fetchExport } from './api.js';
 import { validateIdentity } from './identity.js';
-import { projectName } from './projects.js';
 import { demoSnapshots } from './demo.js';
-import { element, option } from './dom.js';
+import { element, option, projectOption, tokenHint } from './dom.js';
 
 // The demo project is offered in the Project select only while it is loaded. It is never added to the project list.
 const demoId = 'demo', demoLabel = 'Example project DEV (demo, synthetic)';
@@ -27,12 +26,17 @@ function mount(container, toolkit) {
   const $ = id => container.querySelector(`#dictionary-${id}`);
   let snapshot = null, demo = false, loads = 0, loaded = '', sort = null;
 
+  const hint = tokenHint('dictionary', () => toolkit.showProjects());
+  $('project').parentNode.append(hint.node);
   function renderProjects() {
     const current = $('project').value;
     $('project').replaceChildren(option('Select a project', ''));
     if (demo) $('project').append(option(demoLabel, demoId));
-    for (const project of toolkit.projects()) $('project').append(option(projectName(project), project.id));
-    $('project').value = current;
+    const projects = toolkit.projects(), options = projects.map(project => projectOption(project, toolkit.apiUrls));
+    $('project').append(...options);
+    // A removed project, or one that can no longer be chosen, leaves the select on "Select a project".
+    $('project').value = current === demoId && demo || options.some(node => node.value === current && !node.disabled) ? current : '';
+    hint.update(projects, toolkit.apiUrls);
   }
   const chosenInstruments = () => snapshot.instruments.map(row => row.instrument_name).filter(name => $(`instrument-${name}`).checked);
   function renderInstruments() {
@@ -77,7 +81,7 @@ function mount(container, toolkit) {
     renderProjects();
     $('controls').hidden = true; $('rows').replaceChildren(); status('');
     if (!config) return;
-    if (!config.token) { toolkit.showProjects(); return status('Enter an API token for this project with Enter token in Projects. Tokens are required again after a page reload.', 'alert alert-warning mb-0'); }
+    if (!config.token) return status('Enter an API token for this project in Projects. Tokens are required again after a page reload.', 'alert alert-warning mb-0');
     status('Checking project identity, then reading metadata…');
     try {
       const request = section => fetchExport(config, section, { proxy: toolkit.proxy(), allowed: toolkit.apiUrls });

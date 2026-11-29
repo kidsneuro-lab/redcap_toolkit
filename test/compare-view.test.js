@@ -12,8 +12,10 @@ function mountTool(projects, { proxy = false, apiUrls = null, projectInfo = {} }
   const document = installDocument();
   const container = document.createElement('div');
   const { left } = demoSnapshots();
-  const calls = { notices: [], busy: [], shown: [] }, requests = [];
+  const calls = { notices: [], busy: [], shown: [] }, requests = [], listeners = [];
+  let hold = null;
   globalThis.fetch = async (url, { body }) => {
+    if (hold) await hold;
     const config = projects.find(item => item.token === body.get('token')), section = body.get('content');
     requests.push([config.id, section, url]);
     const exports = { project: { ...left.project, ...projectInfo[config.id], project_id: config.id, project_title: config.title, in_production: 1 }, instrument: left.instruments, repeatingFormsEvents: left.repeating, metadata: left.metadata };
@@ -21,7 +23,7 @@ function mountTool(projects, { proxy = false, apiUrls = null, projectInfo = {} }
   };
   const toolkit = {
     projects: () => projects.map(item => ({ ...item })),
-    onProjectsChange: () => {},
+    onProjectsChange: listener => listeners.push(listener),
     proxy: () => proxy,
     apiUrls,
     notice: (message, error = false) => calls.notices.push({ message, error }),
@@ -31,9 +33,13 @@ function mountTool(projects, { proxy = false, apiUrls = null, projectInfo = {} }
   compareView.mount(container, toolkit);
   const $ = id => { const node = container.querySelector(`#compare-${id}`); assert.ok(node, `Unknown element: ${id}`); return node; };
   const select = (reference, comparison) => { $('reference').value = reference; $('comparison').value = comparison; };
+  const projectOption = (id, side = 'reference') => $(side).children.find(node => node.value === id);
+  // Replaces the saved projects and tells the Tool, as the Projects drawer does.
+  const changeProjects = next => { projects = next; for (const listener of listeners) listener(toolkit.projects()); };
+  const holdExports = () => { let release; hold = new Promise(resolve => { release = resolve; }); return () => { hold = null; release(); }; };
   const downloadText = () => resolveObjectURL(document.downloads.at(-1).href).text();
   const downloaded = async () => JSON.parse(await downloadText());
-  return { $, select, calls, requests, downloaded, downloadText, lastNotice: () => calls.notices.at(-1) };
+  return { $, select, projectOption, changeProjects, holdExports, calls, requests, downloaded, downloadText, lastNotice: () => calls.notices.at(-1) };
 }
 
 const omissionMarker = '[omitted from download]';
@@ -153,12 +159,12 @@ test('duplicate selections are still blocked and demo reports retain descriptive
   assert.deepEqual(report.projects.map(item => item.tags), [['DEV'], ['PROD']]);
 });
 
-test('a missing session token opens the Projects area instead of requesting exports', async () => {
+test('a project without a session token, if chosen anyway, requests nothing and does not open Projects', async () => {
   const ui = mountTool([project('one', 'First'), { ...project('two', 'Second'), token: '' }]);
   ui.select('one', 'two');
   await ui.$('compare').click();
   assert.equal(ui.requests.length, 0);
-  assert.equal(ui.calls.shown.length, 1);
+  assert.equal(ui.calls.shown.length, 0);
   assert.match(ui.lastNotice().message, /Enter an API token/);
 });
 
@@ -185,4 +191,40 @@ test('a project whose API URL is outside the allowlist is never sent a request, 
   assert.ok(ui.requests.every(([id]) => id !== 'two'));
   assert.match(ui.lastNotice().message, /Second: This API URL is not on this site's list of permitted REDCap API URLs/);
   assert.equal(ui.$('report').hidden, true);
+});
+
+test('in both selects a project without a session token is disabled until its token is entered, and the hint opens Projects', async () => {
+  const ui = mountTool([project('one', 'First'), { ...project('two', 'Second'), token: '' }, { ...project('three', 'Third'), token: '' }]);
+  for (const side of ['reference', 'comparison']) {
+    assert.equal(ui.projectOption('one', side).disabled, false);
+    assert.equal(ui.projectOption('two', side).disabled, true);
+    assert.equal(ui.projectOption('two', side).textContent, 'Second (PID two) (token needed)');
+  }
+  assert.equal(ui.$('token-hint').hidden, false);
+  assert.equal(ui.$('token-hint').children[0].textContent, '2 projects need a token this session. Enter tokens in Projects.');
+  await ui.$('open-projects').click();
+  assert.equal(ui.calls.shown.length, 1);
+  ui.changeProjects([project('one', 'First'), project('two', 'Second'), project('three', 'Third')]);
+  for (const side of ['reference', 'comparison']) assert.equal(ui.projectOption('two', side).disabled, false);
+  assert.equal(ui.$('token-hint').hidden, true);
+});
+
+test('removing a selected project in Projects resets its select and clears the report', async () => {
+  const ui = mountTool([project('one', 'First'), project('two', 'Second')]);
+  ui.select('one', 'two');
+  await ui.$('compare').click();
+  assert.equal(ui.$('report').hidden, false);
+  ui.changeProjects([project('one', 'First')]);
+  assert.equal(ui.$('reference').value, 'one');
+  assert.equal(ui.$('comparison').value, '');
+  assert.equal(ui.$('report').hidden, true);
+});
+
+test('the hint button is disabled while a comparison runs', async () => {
+  const ui = mountTool([project('one', 'First'), project('two', 'Second'), { ...project('three', 'Third'), token: '' }]);
+  ui.select('one', 'two');
+  const release = ui.holdExports(), running = ui.$('compare').click();
+  assert.equal(ui.$('open-projects').disabled, true);
+  release(); await running;
+  assert.equal(ui.$('open-projects').disabled, false);
 });

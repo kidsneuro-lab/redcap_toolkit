@@ -1,9 +1,8 @@
 import { compareSnapshots, sections } from './compare.js';
 import { validateIdentity, validatePair } from './identity.js';
-import { projectName } from './projects.js';
 import { fetchExport } from './api.js';
 import { demoSnapshots } from './demo.js';
-import { button, download, element, option } from './dom.js';
+import { button, download, element, option, projectOption, tokenHint } from './dom.js';
 import { icon } from './icons.js';
 
 const titles = { project: 'Project settings', instruments: 'Instruments', repeating: 'Repeating instruments', metadata: 'Field metadata' };
@@ -31,7 +30,7 @@ function omitProjectInfo(report) {
 const template = `<div class="page-header mt-0 mb-4 d-print-none"><div class="row g-3 align-items-center"><div class="col"><div class="page-pretitle">REDCap schema comparison</div><h1 class="page-title">Compare with confidence.</h1><p class="text-secondary mb-0 mt-1">Review project settings, instruments and field definitions side by side.</p></div><div class="col-auto"><button id="compare-demo" class="btn" type="button">Explore demo</button></div></div></div>
 <section class="card mb-4 d-print-none" aria-labelledby="compare-comparison-heading">
   <div class="card-header"><h2 id="compare-comparison-heading" class="card-title">Choose your projects</h2><div class="card-actions"><button id="compare-manage" class="btn btn-link" type="button" aria-haspopup="dialog">Manage projects <span id="compare-project-count" class="ms-1"></span></button></div></div>
-  <div class="card-body"><div class="row g-3 align-items-center"><div class="col-md"><label class="form-label" for="compare-reference">Reference project</label><select id="compare-reference" class="form-select"><option value="">Select a project</option></select><div class="form-hint">Values appear on the left.</div></div><div class="col-md-auto d-none d-md-block text-secondary" aria-hidden="true">vs</div><div class="col-md"><label class="form-label" for="compare-comparison">Comparison project</label><select id="compare-comparison" class="form-select"><option value="">Select a project</option></select><div class="form-hint">Values appear on the right.</div></div></div></div>
+  <div id="compare-choose" class="card-body"><div class="row g-3 align-items-center"><div class="col-md"><label class="form-label" for="compare-reference">Reference project</label><select id="compare-reference" class="form-select"><option value="">Select a project</option></select><div class="form-hint">Values appear on the left.</div></div><div class="col-md-auto d-none d-md-block text-secondary" aria-hidden="true">vs</div><div class="col-md"><label class="form-label" for="compare-comparison">Comparison project</label><select id="compare-comparison" class="form-select"><option value="">Select a project</option></select><div class="form-hint">Values appear on the right.</div></div></div></div>
   <div class="card-footer text-end"><button id="compare-compare" class="btn btn-primary" type="button">Compare projects</button></div>
 </section>
 <section id="compare-status-panel" class="card mb-4 d-print-none" aria-label="Comparison progress" hidden><div class="card-header"><h2 id="compare-status-title" class="card-title">Fetching schema</h2><div class="card-actions"><button id="compare-cancel-compare" class="btn" type="button">Cancel comparison</button></div></div><div id="compare-progress" class="card-body row g-3"></div></section>
@@ -63,14 +62,17 @@ function mount(container, toolkit) {
     $('report').hidden = true;
     $('empty-state').hidden = false;
   }
+  const hint = tokenHint('compare', () => toolkit.showProjects());
+  $('choose').append(hint.node);
   function renderProjects(projects) {
     $('project-count').textContent = `(${projects.length})`;
     for (const id of ['reference', 'comparison']) {
-      const select = $(id), selected = select.value;
-      select.replaceChildren(option('Select a project', ''));
-      for (const project of projects) select.append(option(projectName(project), project.id));
-      select.value = projects.some(project => project.id === selected) ? selected : '';
+      const select = $(id), selected = select.value, options = projects.map(project => projectOption(project, toolkit.apiUrls));
+      select.replaceChildren(option('Select a project', ''), ...options);
+      // A removed project, or one that can no longer be chosen, leaves the select on "Select a project".
+      select.value = options.some(node => node.value === selected && !node.disabled) ? selected : '';
     }
+    hint.update(projects, toolkit.apiUrls);
   }
   $('manage').addEventListener('click', () => toolkit.showProjects());
   $('empty-add').addEventListener('click', () => toolkit.showProjects(true, { addIfEmpty: true }));
@@ -78,7 +80,7 @@ function mount(container, toolkit) {
   toolkit.onProjectsChange(projects => { invalidate(); renderProjects(projects); });
 
   function setBusy(busy) {
-    for (const id of ['compare', 'demo', 'reference', 'comparison', 'manage', 'empty-add']) $(id).disabled = busy;
+    for (const id of ['compare', 'demo', 'reference', 'comparison', 'manage', 'empty-add', 'open-projects']) $(id).disabled = busy;
     toolkit.setBusy(busy);
     $('status-panel').hidden = !busy;
     $('compare').textContent = busy ? 'Comparing…' : 'Compare projects';
@@ -89,7 +91,7 @@ function mount(container, toolkit) {
     const selected = [$('reference').value, $('comparison').value].map(id => toolkit.projects().find(project => project.id === id));
     if (selected.some(project => !project)) return notice('Select a reference project and a comparison project.', true);
     if (selected[0].id === selected[1].id) return notice('Select two distinct projects.', true);
-    if (selected.some(project => !project.token)) { toolkit.showProjects(); return notice('Enter an API token for each selected project with Enter token in Projects. Tokens are required again after a page reload.', true); }
+    if (selected.some(project => !project.token)) return notice('Enter an API token for each selected project in Projects. Tokens are required again after a page reload.', true);
     invalidate(); notice('');
     const configs = selected.map(project => ({ ...project }));
     controller = new AbortController();
