@@ -72,8 +72,10 @@ class FakeNode {
 
 // Installs a fresh fake as the global document, which view helpers use when called (never on import).
 export function installDocument() {
-  const document = { downloads: [], activeElement: null };
+  const document = { downloads: [], activeElement: null, events: {} };
   Object.assign(document, {
+    addEventListener: (name, handler) => (document.events[name] ??= []).push(handler),
+    dispatch: (name, event = {}) => Promise.all((document.events[name] || []).map(handler => handler({ preventDefault() {}, ...event }))),
     createElement: tag => new FakeNode(document, tag),
     createTextNode: text => new FakeNode(document, '#text', text),
     body: null,

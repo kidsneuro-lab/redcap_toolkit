@@ -8,3 +8,12 @@ dialog.offcanvas::backdrop { background: rgb(24 36 51 / .5); }
 .text-pre-wrap { white-space: pre-wrap; }
 /* The token field is a text input so password managers ignore it and browsers do not restore it. This masks it as typed. */
 .token-mask { -webkit-text-security: disc; }
+/* A Record viewer table scrolls inside its own container, so the page never widens. The height cap lets its header row stay in view. */
+.record-table-scroll { overflow: auto; max-height: 70vh; border: var(--tblr-border-width) solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); }
+.record-table-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--tblr-bg-surface); vertical-align: bottom; min-width: 8rem; text-transform: none; }
+/* A Record viewer Columns menu is a native details element shown as a drop-down over the page, with its own scroll and pinned filter. */
+.record-columns { position: relative; display: inline-block; }
+.record-columns > summary { list-style: none; }
+.record-columns > summary::-webkit-details-marker { display: none; }
+.record-columns-menu { position: absolute; top: 100%; left: 0; z-index: 10; min-width: 20rem; max-width: min(32rem, calc(100vw - 2rem)); max-height: 60vh; overflow: auto; padding: 0; }
+.record-columns-tools { position: sticky; top: 0; z-index: 1; background: var(--tblr-bg-surface); border-bottom: var(--tblr-border-width) solid var(--tblr-border-color); }
